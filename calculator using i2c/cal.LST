@@ -1,0 +1,326 @@
+C51 COMPILER V8.05a   CAL                                                                  05/04/2026 11:41:41 PAGE 1   
+
+
+C51 COMPILER V8.05a, COMPILATION OF MODULE CAL
+OBJECT MODULE PLACED IN cal.OBJ
+COMPILER INVOKED BY: C:\Keil\C51\BIN\C51.EXE cal.c BROWSE DEBUG OBJECTEXTEND
+
+line level    source
+
+   1          #include <reg51.h>
+   2          
+   3          // I2C pins
+   4          sbit SDA = P3^0;
+   5          sbit SCL = P3^1;
+   6          
+   7          #define KEYPAD P1
+   8          #define LCD_ADDR 0x4E   // PCF8574A
+   9          
+  10          // ---------------- DELAY ----------------
+  11          void delay(unsigned int t)
+  12          {
+  13   1          unsigned int i,j;
+  14   1          for(i=0;i<t;i++)
+  15   1              for(j=0;j<127;j++);
+  16   1      }
+  17          
+  18          // ---------------- I2C ----------------
+  19          void I2C_Start()
+  20          {
+  21   1          SDA = 1; SCL = 1;
+  22   1          SDA = 0; SCL = 0;
+  23   1      }
+  24          
+  25          void I2C_Stop()
+  26          {
+  27   1          SDA = 0; SCL = 1;
+  28   1          SDA = 1;
+  29   1      }
+  30          
+  31          void I2C_Write(unsigned char dat)
+  32          {
+  33   1          int i;
+  34   1          for(i=0;i<8;i++)
+  35   1          {
+  36   2              SDA = (dat & 0x80);
+  37   2              SCL = 1;
+  38   2              SCL = 0;
+  39   2              dat <<= 1;
+  40   2          }
+  41   1      
+  42   1          SDA = 1; // ACK
+  43   1          SCL = 1;
+  44   1          SCL = 0;
+  45   1      }
+  46          
+  47          // ---------------- LCD ----------------
+  48          void lcd_send(unsigned char dat)
+  49          {
+  50   1          I2C_Start();
+  51   1          I2C_Write(LCD_ADDR);
+  52   1          I2C_Write(dat | 0x08); // backlight ON
+  53   1          I2C_Stop();
+  54   1      }
+  55          
+C51 COMPILER V8.05a   CAL                                                                  05/04/2026 11:41:41 PAGE 2   
+
+  56          void lcd_pulse(unsigned char dat)
+  57          {
+  58   1          lcd_send(dat | 0x04);
+  59   1          delay(1);
+  60   1          lcd_send(dat & ~0x04);
+  61   1      }
+  62          
+  63          void lcd_write4(unsigned char nibble)
+  64          {
+  65   1          lcd_send(nibble);
+  66   1          lcd_pulse(nibble);
+  67   1      }
+  68          
+  69          void lcd_cmd(unsigned char cmd)
+  70          {
+  71   1          lcd_write4(cmd & 0xF0);
+  72   1          lcd_write4((cmd << 4) & 0xF0);
+  73   1          delay(2);
+  74   1      }
+  75          
+  76          void lcd_data(unsigned char dat)
+  77          {
+  78   1          lcd_write4((dat & 0xF0) | 0x01);
+  79   1          lcd_write4(((dat << 4) & 0xF0) | 0x01);
+  80   1          delay(2);
+  81   1      }
+  82          
+  83          void lcd_string(char *s)
+  84          {
+  85   1          while(*s)
+  86   1              lcd_data(*s++);
+  87   1      }
+  88          
+  89          // ----------- LCD INIT (FIXED) ----------
+  90          void lcd_init()
+  91          {
+  92   1          delay(100);   // Power-on delay
+  93   1      
+  94   1          lcd_write4(0x30);
+  95   1          delay(5);
+  96   1          lcd_write4(0x30);
+  97   1          delay(5);
+  98   1          lcd_write4(0x30);
+  99   1          delay(5);
+ 100   1          lcd_write4(0x20);   // 4-bit mode
+ 101   1      
+ 102   1          lcd_cmd(0x28); // 2 line
+ 103   1          lcd_cmd(0x0C); // display ON
+ 104   1          lcd_cmd(0x06); // entry mode
+ 105   1          lcd_cmd(0x01); // clear
+ 106   1      
+ 107   1          delay(5);
+ 108   1      }
+ 109          
+ 110          // ---------------- KEYPAD ----------------
+ 111          char keypad_map[4][4] = {
+ 112              {'+','-','*','/'},
+ 113              {'3','6','9','='},
+ 114              {'2','5','8','0'},
+ 115              {'1','4','7','c'}
+ 116          };
+ 117          
+C51 COMPILER V8.05a   CAL                                                                  05/04/2026 11:41:41 PAGE 3   
+
+ 118          char get_key()
+ 119          {
+ 120   1          int row, col;
+ 121   1      
+ 122   1          while(1)
+ 123   1          {
+ 124   2              KEYPAD = 0xF0;
+ 125   2      
+ 126   2              for(col=0; col<4; col++)
+ 127   2              {
+ 128   3                  KEYPAD = ~(1<<col);
+ 129   3      
+ 130   3                  if((KEYPAD & 0xF0) != 0xF0)
+ 131   3                  {
+ 132   4                      delay(20);
+ 133   4      
+ 134   4                      if((KEYPAD & 0xF0) != 0xF0)
+ 135   4                      {
+ 136   5                          switch(KEYPAD & 0xF0)
+ 137   5                          {
+ 138   6                              case 0x70: row=0; break;
+ 139   6                              case 0xB0: row=1; break;
+ 140   6                              case 0xD0: row=2; break;
+ 141   6                              case 0xE0: row=3; break;
+ 142   6                          }
+ 143   5      
+ 144   5                          while((KEYPAD & 0xF0) != 0xF0);
+ 145   5                          delay(20);
+ 146   5      
+ 147   5                          return keypad_map[row][col];
+ 148   5                      }
+ 149   4                  }
+ 150   3              }
+ 151   2          }
+ 152   1      }
+ 153          
+ 154          // ---------------- DISPLAY ----------------
+ 155          void display_number(int num)
+ 156          {
+ 157   1          char buf[6];
+ 158   1          int i=0;
+ 159   1      
+ 160   1          if(num==0)
+ 161   1          {
+ 162   2              lcd_data('0');
+ 163   2              return;
+ 164   2          }
+ 165   1      
+ 166   1          while(num>0)
+ 167   1          {
+ 168   2              buf[i++] = (num%10)+'0';
+ 169   2              num/=10;
+ 170   2          }
+ 171   1      
+ 172   1          while(i--)
+ 173   1              lcd_data(buf[i]);
+ 174   1      }
+ 175          
+ 176          void display_float(float num)
+ 177          {
+ 178   1          int int_part;
+ 179   1          int frac_part;
+C51 COMPILER V8.05a   CAL                                                                  05/04/2026 11:41:41 PAGE 4   
+
+ 180   1      
+ 181   1          if(num < 0)
+ 182   1          {
+ 183   2              lcd_data('-');
+ 184   2              num = -num;
+ 185   2          }
+ 186   1      
+ 187   1          int_part = (int)num;
+ 188   1          frac_part = (int)((num - int_part)*100);
+ 189   1      
+ 190   1          display_number(int_part);
+ 191   1          lcd_data('.');
+ 192   1      
+ 193   1          if(frac_part < 10)
+ 194   1              lcd_data('0');
+ 195   1      
+ 196   1          display_number(frac_part);
+ 197   1      }
+ 198          
+ 199          // ---------------- MAIN ----------------
+ 200          void main()
+ 201          {
+ 202   1          char key, op=0;
+ 203   1          float num1=0, num2=0, result=0;
+ 204   1          bit second=0;
+ 205   1      
+ 206   1          SDA = 1;
+ 207   1          SCL = 1;
+ 208   1      
+ 209   1          delay(200);   // IMPORTANT
+ 210   1          lcd_init();
+ 211   1      
+ 212   1          // -------- WELCOME --------
+ 213   1          lcd_cmd(0x80);
+ 214   1          lcd_string("WELCOME");
+ 215   1          delay(2000);
+ 216   1      
+ 217   1          lcd_cmd(0x01);
+ 218   1      
+ 219   1          lcd_cmd(0x80);
+ 220   1          lcd_string("PROJECT:SIMPLE");
+ 221   1          lcd_cmd(0xC0);
+ 222   1          lcd_string(" CALCULATOR ");
+ 223   1          delay(2000);
+ 224   1              lcd_cmd(0x80);
+ 225   1          lcd_string("  USING 8051   ");
+ 226   1          lcd_cmd(0xC0);
+ 227   1          lcd_string(" MICROCONTROLLER ");
+ 228   1          delay(2000);
+ 229   1      
+ 230   1      
+ 231   1          lcd_cmd(0x01);
+ 232   1          lcd_cmd(0x80);
+ 233   1      
+ 234   1          // -------- MAIN LOOP --------
+ 235   1          while(1)
+ 236   1          {
+ 237   2              key = get_key();
+ 238   2      
+ 239   2              if(key=='c')
+ 240   2              {
+ 241   3                  num1=num2=result=0;
+C51 COMPILER V8.05a   CAL                                                                  05/04/2026 11:41:41 PAGE 5   
+
+ 242   3                  op=0;
+ 243   3                  second=0;
+ 244   3                  lcd_cmd(0x01);
+ 245   3                  lcd_cmd(0x80);
+ 246   3              }
+ 247   2      
+ 248   2              else if(key>='0' && key<='9')
+ 249   2              {
+ 250   3                  lcd_data(key);
+ 251   3      
+ 252   3                  if(!second)
+ 253   3                      num1 = num1*10 + (key-'0');
+ 254   3                  else
+ 255   3                      num2 = num2*10 + (key-'0');
+ 256   3              }
+ 257   2      
+ 258   2              else if(key=='+' || key=='-' || key=='*' || key=='/')
+ 259   2              {
+ 260   3                  op = key;
+ 261   3                  second = 1;
+ 262   3                  lcd_data(key);
+ 263   3              }
+ 264   2      
+ 265   2              else if(key=='=')
+ 266   2              {
+ 267   3                  lcd_cmd(0xC0);
+ 268   3      
+ 269   3                  switch(op)
+ 270   3                  {
+ 271   4                      case '+': result = num1 + num2; break;
+ 272   4                      case '-': result = num1 - num2; break;
+ 273   4                      case '*': result = num1 * num2; break;
+ 274   4      
+ 275   4                      case '/':
+ 276   4                          if(num2 != 0)
+ 277   4                              result = num1 / num2;
+ 278   4                          else
+ 279   4                          {
+ 280   5                              lcd_string("ERROR");
+ 281   5                              continue;
+ 282   5                          }
+ 283   4                          break;
+ 284   4                  }
+ 285   3      
+ 286   3                  display_float(result);
+ 287   3      
+ 288   3                  num1 = result;
+ 289   3                  num2 = 0;
+ 290   3                  second = 0;
+ 291   3              }
+ 292   2          }
+ 293   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1252    ----
+   CONSTANT SIZE    =     76    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =     16      37
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----       1
+C51 COMPILER V8.05a   CAL                                                                  05/04/2026 11:41:41 PAGE 6   
+
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)
